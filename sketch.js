@@ -1,6 +1,4 @@
 // Full update with fixes and features (final cleanup)
-let images = [];
-let centeredImages = [];
 let allImageURLs = { normal: [], centered: [] };
 let numImages = 0;
 let isEmbedded = window.self !== window.top;
@@ -16,7 +14,6 @@ let sliderAnim = 0;
 let autoplay = false;
 let centeredView = false;
 let loading = true;
-let loadedCount = 0;
 let loadingSpinnerAngle = 0;
 
 let sliderOffset = 0;
@@ -35,43 +32,49 @@ function isMobileLayout() {
   return width < 600;
 }
 
+/* Edit, 26 Dec 2026: the sketch used to wait for all 202 photos at full size (about 2 GB once unpacked) before it drew anything.
+   Now it opens on the first day. The small pictures (photos/s) come next and stand in for a day until its sharp photo is there;
+   sharp photos (photos/m or photos/l, by the size of the window) are fetched around the day you are on and let go again further away. */
+const NEAR = 3, KEEP = 8;
+let smallImages = { normal: [], centered: [] };
+let sharpImages = { normal: [], centered: [] };
+
 function preload() {
-  loadJSON("images.json", (data) => {
-    allImageURLs = data;
-    imageOrder = data.normal.slice(); // preserve order
-
-    let allURLs = [...data.normal, ...data.centered];
-    let seen = new Set(allURLs);
-    let totalToLoad = seen.size;
-    let loadedSoFar = 0;
-
-    images = new Array(data.normal.length);
-    centeredImages = new Array(data.centered.length);
-
-    data.normal.forEach((url, i) => {
-      loadImage(url, (img) => {
-        images[i] = img;
-        loadedSoFar++;
-        if (loadedSoFar === totalToLoad) loading = false;
-      });
-    });
-
-    let reversed = data.centered.slice().reverse();
-    reversed.forEach((url, i) => {
-      loadImage(url, (img) => {
-        centeredImages[i] = img;
-        loadedSoFar++;
-        if (loadedSoFar === totalToLoad) loading = false;
-      });
-    });
-  });
+  loadJSON("images.json", (data) => { allImageURLs = data; imageOrder = data.normal.slice(); });
 }
 
-function checkIfDone() {
-  if (loadedCount >= new Set([...allImageURLs.normal, ...allImageURLs.centered]).size) {
-    loading = false;
+function viewName() { return centeredView ? "centered" : "normal"; }
+function sharpFolder() { return height * pixelDensity() > 1150 ? "l" : "m"; }
+
+function fetchPhoto(store, view, i, folder, after) {
+  if (store[view][i] !== undefined) return;
+  store[view][i] = null;                                  // asked for
+  loadImage("photos/" + folder + "/" + allImageURLs[view][i],
+    (img) => { if (store[view][i] === null) store[view][i] = img; if (after) after(); },
+    () => { setTimeout(() => { if (store[view][i] === null) delete store[view][i]; }, 3000); if (after) after(); });   // try again later
+}
+
+function fetchSmall(view) {                               // a few at a time, in order
+  let next = 0, total = allImageURLs[view].length;
+  const more = () => { while (next < total && smallImages[view][next] !== undefined) next++; if (next < total) fetchPhoto(smallImages, view, next++, "s", more); };
+  for (let k = 0; k < 6; k++) more();
+}
+
+let smallAsked = {};
+function fetchAround(at) {
+  let view = viewName(), total = allImageURLs[view].length, list = sharpImages[view];
+  let first = list[at] || (at + 1 < total && list[at + 1]);
+  fetchPhoto(sharpImages, view, at, sharpFolder());
+  if (at + 1 < total) fetchPhoto(sharpImages, view, at + 1, sharpFolder());
+  if (first) for (let d = 2; d <= NEAR; d++) {
+    if (at + d < total) fetchPhoto(sharpImages, view, at + d, sharpFolder());
+    if (at - d + 1 >= 0) fetchPhoto(sharpImages, view, at - d + 1, sharpFolder());
   }
+  if (first && !smallAsked[view]) { smallAsked[view] = true; fetchSmall(view); }
+  for (let v in sharpImages) for (let k in sharpImages[v]) if (v !== view || Math.abs(k - at) > KEEP) delete sharpImages[v][k];
 }
+
+function photo(i) { return sharpImages[viewName()][i] || smallImages[viewName()][i]; }
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -109,31 +112,18 @@ function getAutoplaySpeed() {
   let base = centeredView ? 0.02 : 0.02; // same speed for both modes
   return base * autoplaySpeed;
 }
-function getActiveImages() {
-  let list = centeredView ? centeredImages : images;
-  let urls = centeredView ? allImageURLs.centered : allImageURLs.normal;
-
-  for (let i = 0; i < list.length; i++) {
-    if (!list[i]) {
-      // Lazy load one image per frame
-      list[i] = loadImage(urls[i], () => {}, () => {});
-      break;
-    }
-  }
-
-  return list;
-}
+function getActiveImages() { return allImageURLs[viewName()]; }
 
 function draw() {
   background(0);
 
-  if (loading) {
-    drawLoadingSpinner();
-    return;
-  }
-
   let activeImages = getActiveImages();
   numImages = activeImages.length;
+  fetchAround(constrain(floor(scrollAmount), 0, numImages - 1));
+  if (loading) {
+    if (photo(0)) loading = false;
+    else { drawLoadingSpinner(); return; }
+  }
 
   if (autoplay) {
     scrollAmount += getAutoplaySpeed();
@@ -151,8 +141,8 @@ function draw() {
   let indexB = min(indexA + 1, numImages - 1);
   let lerpAmt = dragging ? dragAmt : scrollAmount - indexA;
 
-  let imgA = activeImages[indexA];
-  let imgB = activeImages[indexB];
+  let imgA = photo(indexA);
+  let imgB = photo(indexB);
 
   if (imgA && imgB) {
     drawImageFitted(imgA);
@@ -172,9 +162,10 @@ function draw() {
     noStroke();
     fill(255);
     ellipse(wipeX, height / 2, 8, 8);
-    drawSlider(getActiveImages()); // draw the horizontal menu
-    drawSliderTab();               // draw the pull tab
-  }
+  } else if (imgA) drawImageFitted(imgA);
+  else drawLoadingSpinner();
+  drawSlider(getActiveImages()); // draw the horizontal menu
+  drawSliderTab();               // draw the pull tab
 
   noStroke();
   fill(255, 180);
@@ -245,6 +236,16 @@ function mouseWheel(event) {
     targetScroll = constrain(targetScroll, 0, numImages - 1);
   }
 }
+
+// Edit, 26 Dec 2026: the hand over what can be clicked (same places as mousePressed)
+function overButton() {
+  let mob = isMobileLayout(), tabY = mob ? height - 80 : height - sliderAnim * sliderHeight - 19;
+  if (showArrows && abs(mouseY - height / 2) < 40 && (mouseX < 60 || mouseX > width - 60)) return true;
+  if (abs(mouseX - width / 2) < 60 && mouseY > tabY && mouseY < tabY + 20) return true;
+  let x = mouseX - (mob ? 10 : width - 168), y = mouseY - (mob ? 10 : height - sliderAnim * sliderHeight - 42);
+  return y > 0 && y < 32 && x > 0 && x < 42 * (isEmbedded ? 3 : 4) && x % 42 < 32;
+}
+function mouseMoved() { if (window.handCursor) document.querySelector("canvas").style.cursor = overButton() ? window.handCursor : ""; }
 
 function mousePressed() {
   let tabW = 120;
@@ -368,9 +369,11 @@ function drawSlider(imgList) {
     let x = margin + sliderOffset;
     for (let i = 0; i < imgList.length; i++) {
       let y = height - sliderAnim * sliderHeight + 10;
-      let img = imgList[i];
-      let thumbH = thumbWidth * (img.height / img.width);
-      image(img, x + thumbWidth / 2, y + thumbH / 2, thumbWidth, thumbH);
+      if (x > width) break;
+      if (x + thumbWidth < 0) { x += thumbWidth + margin; continue; }
+      let img = smallImages[viewName()][i];
+      let thumbH = thumbWidth * (img ? img.height / img.width : 4 / 3);
+      if (img) image(img, x + thumbWidth / 2, y + thumbH / 2, thumbWidth, thumbH);
 
       if (i === round(scrollAmount)) {
         stroke(255);

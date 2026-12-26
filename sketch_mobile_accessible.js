@@ -114,7 +114,9 @@
       allURLs    = data;
       numImages  = data.normal.length;
       loading    = false;
-    });
+    })
+    .catch(() => {})
+    .finally(() => { let l = document.getElementById("p5_loading"); if (l) l.remove(); });   // edit, 26 Dec 2026: only p5 took this screen away, and p5 does not run here
 
   function getURL(index) {
     let arr = centeredView ? allURLs.centered : allURLs.normal;
@@ -133,6 +135,8 @@
     if (!url) return null;
 
     imageCache[key] = "loading";
+    // edit, 26 Dec 2026: from this repo, in a size that fits the screen
+    url = "photos/" + (Math.max(window.innerWidth, window.innerHeight) * (window.devicePixelRatio || 1) > 2400 ? "l" : "m") + "/" + url;
     let img = new Image();
     img.onload = () => { imageCache[key] = { img, w: img.naturalWidth, h: img.naturalHeight }; };
     img.onerror= () => { delete imageCache[key]; };

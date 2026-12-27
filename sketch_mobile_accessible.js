@@ -61,7 +61,7 @@
 
   const view = { width: 0, height: 0 };
   function resize() {
-    // edit, 26 Dec 2026: drawn at the phone's own sharpness; everything below still counts in the page's pixels (view)
+    // drawn at the phone's own sharpness; everything below still counts in the page's pixels (view)
     const sharp = Math.min(window.devicePixelRatio || 1, 3);
     view.width = window.innerWidth; view.height = window.innerHeight;
     canvas.width = view.width * sharp; canvas.height = view.height * sharp;
@@ -121,7 +121,7 @@
       loading    = false;
     })
     .catch(() => {})
-    .finally(() => { let l = document.getElementById("p5_loading"); if (l) l.remove(); });   // edit, 26 Dec 2026: only p5 took this screen away, and p5 does not run here
+    .finally(() => { let l = document.getElementById("p5_loading"); if (l) l.remove(); });   // only p5 took this screen away, and p5 does not run here
 
   function getURL(index) {
     let arr = centeredView ? allURLs.centered : allURLs.normal;
@@ -140,7 +140,7 @@
     if (!url) return null;
 
     imageCache[key] = "loading";
-    // edit, 26 Dec 2026: from this repo, in a size that fits the screen
+    // from this repo, in a size that fits the screen
     url = "photos/" + (Math.max(window.innerWidth, window.innerHeight) * (window.devicePixelRatio || 1) > 2400 ? "l" : "m") + "/" + url;
     let img = new Image();
     img.onload = () => { imageCache[key] = { img, w: img.naturalWidth, h: img.naturalHeight }; };
@@ -384,7 +384,7 @@
   let before = 0;
   function loop(now) {
     requestAnimationFrame(loop);
-    const step = Math.min(now - (before || now), 50) * 60 / 1000; before = now;   // edit, 26 Dec 2026: the same speed on 60 and 120 Hz screens
+    const step = Math.min(now - (before || now), 50) * 60 / 1000; before = now;   // the same speed on 60 and 120 Hz screens
 
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, view.width, view.height);

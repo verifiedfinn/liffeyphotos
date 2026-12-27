@@ -32,7 +32,7 @@ function isMobileLayout() {
   return width < 600;
 }
 
-/* Edit, 26 Dec 2026: the sketch used to wait for all 202 photos at full size (about 2 GB once unpacked) before it drew anything.
+/* the sketch used to wait for all 202 photos at full size (about 2 GB once unpacked) before it drew anything.
    Now it opens on the first day. The small pictures (photos/s) come next and stand in for a day until its sharp photo is there;
    sharp photos (photos/m or photos/l, by the size of the window) are fetched around the day you are on and let go again further away. */
 const NEAR = 3, KEEP = 8;
@@ -127,7 +127,7 @@ function getActiveImages() { return allImageURLs[viewName()]; }
 
 let lastPicture = "";
 function draw() {
-  // edit, 26 Dec 2026: drawn as often as the screen can show (p5 stops at 60 a second by itself); the speeds are per 1/60 s, as they were
+  // drawn as often as the screen can show (p5 stops at 60 a second by itself); the speeds are per 1/60 s, as they were
   const step = min(deltaTime, 50) * 60 / 1000, ease = 1 - pow(0.9, step);
   let activeImages = getActiveImages();
   numImages = activeImages.length;
@@ -156,7 +156,7 @@ function draw() {
   let imgA = photo(indexA);
   let imgB = photo(indexB);
 
-  // Edit, 26 Dec 2026: when nothing has changed since the last frame, the picture that stands there stays
+  // when nothing has changed since the last frame, the picture that stands there stays
   let picture = [scrollAmount.toFixed(4), lerpAmt.toFixed(4), sliderAnim.toFixed(3), sliderOffset, showArrows, autoplay, centeredView, sliderVisible, arrived, width, height].join();
   if (imgA && picture === lastPicture) return;
   lastPicture = picture;
@@ -249,7 +249,7 @@ function mouseWheel(event) {
   }
 }
 
-// Edit, 26 Dec 2026: the hand over what can be clicked (same places as mousePressed)
+// the hand over what can be clicked (same places as mousePressed)
 function overButton() {
   let mob = isMobileLayout(), tabY = mob ? height - 80 : height - sliderAnim * sliderHeight - 19;
   if (showArrows && abs(mouseY - height / 2) < 40 && (mouseX < 60 || mouseX > width - 60)) return true;

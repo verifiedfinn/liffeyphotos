@@ -59,9 +59,14 @@
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d");
 
+  const view = { width: 0, height: 0 };
   function resize() {
-    canvas.width  = window.innerWidth;
-    canvas.height = window.innerHeight;
+    // edit, 26 Dec 2026: drawn at the phone's own sharpness; everything below still counts in the page's pixels (view)
+    const sharp = Math.min(window.devicePixelRatio || 1, 3);
+    view.width = window.innerWidth; view.height = window.innerHeight;
+    canvas.width = view.width * sharp; canvas.height = view.height * sharp;
+    canvas.style.width = view.width + "px"; canvas.style.height = view.height + "px";
+    ctx.setTransform(sharp, 0, 0, sharp, 0, 0);
   }
   resize();
   window.addEventListener("resize", resize);
@@ -165,7 +170,7 @@
 
   // ── Fitted size ────────────────────────────────────────────
   function fittedSize(entry) {
-    let cw = canvas.width, ch = canvas.height;
+    let cw = view.width, ch = view.height;
     let iw = entry.w,      ih = entry.h;
     let ir = iw / ih,      cr = cw / ch;
     if (ir > cr) return { w: cw,       h: cw / ir };
@@ -175,7 +180,7 @@
   // ── Draw helpers ───────────────────────────────────────────
   function drawEntry(entry) {
     let { w, h } = fittedSize(entry);
-    let cx = canvas.width / 2, cy = canvas.height / 2;
+    let cx = view.width / 2, cy = view.height / 2;
     ctx.save();
     ctx.translate(cx, cy);
     if (zoomLevel !== 1) {
@@ -189,7 +194,7 @@
   function drawWipe(entryA, entryB, t) {
     // entryA already drawn; clip entryB
     let { w, h } = fittedSize(entryB);
-    let cx = canvas.width / 2, cy = canvas.height / 2;
+    let cx = view.width / 2, cy = view.height / 2;
     let left = -w / 2, top = -h / 2;
 
     let forward = wipeDir >= 0;
@@ -238,7 +243,7 @@
   }
 
   function drawSpinner() {
-    let cx = canvas.width / 2, cy = canvas.height / 2;
+    let cx = view.width / 2, cy = view.height / 2;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(spinAngle);
@@ -298,8 +303,8 @@
 
   function drawSliderTab() {
     let tabW = 120, tabH = 20;
-    let tabX = canvas.width / 2 - tabW / 2;
-    let tabY = canvas.height - tabH;
+    let tabX = view.width / 2 - tabW / 2;
+    let tabY = view.height - tabH;
 
     ctx.fillStyle = "rgba(0,0,0,.7)";
     ctx.beginPath();
@@ -315,7 +320,7 @@
     ctx.fillStyle = "#fff";
     ctx.font      = "14px Helvetica";
     ctx.textAlign = "center";
-    ctx.fillText(sliderOpen ? "▼" : "▲", canvas.width / 2, tabY + tabH - 4);
+    ctx.fillText(sliderOpen ? "▼" : "▲", view.width / 2, tabY + tabH - 4);
   }
 
   const THUMB_H_SLIDER = 100; // px, matches sliderHeight
@@ -323,7 +328,7 @@
 
   function drawSlider() {
     if (sliderAnim < 0.01) return;
-    let ch = canvas.height, cw = canvas.width;
+    let ch = view.height, cw = view.width;
     let barH = sliderAnim * THUMB_H_SLIDER;
     ctx.fillStyle = "rgba(0,0,0,.9)";
     ctx.fillRect(0, ch - barH, cw, barH);
@@ -361,43 +366,45 @@
     ctx.font      = "40px Helvetica";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText("❮", 18, canvas.height / 2);
+    ctx.fillText("❮", 18, view.height / 2);
     ctx.textAlign = "right";
-    ctx.fillText("❯", canvas.width - 18, canvas.height / 2);
+    ctx.fillText("❯", view.width - 18, view.height / 2);
   }
 
   function drawDayLabel() {
     ctx.fillStyle    = "rgba(255,255,255,.7)";
-    ctx.font         = `${canvas.width < 500 ? 14 : 20}px Helvetica`;
+    ctx.font         = `${view.width < 500 ? 14 : 20}px Helvetica`;
     ctx.textAlign    = "center";
     ctx.textBaseline = "alphabetic";
-    let bottomY = canvas.height - (sliderAnim * THUMB_H_SLIDER + 50);
-    ctx.fillText(`Day ${Math.round(scroll) + 1}`, canvas.width / 2, bottomY);
+    let bottomY = view.height - (sliderAnim * THUMB_H_SLIDER + 50);
+    ctx.fillText(`Day ${Math.round(scroll) + 1}`, view.width / 2, bottomY);
   }
 
   // ── Main loop ──────────────────────────────────────────────
-  function loop() {
+  let before = 0;
+  function loop(now) {
     requestAnimationFrame(loop);
+    const step = Math.min(now - (before || now), 50) * 60 / 1000; before = now;   // edit, 26 Dec 2026: the same speed on 60 and 120 Hz screens
 
     ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, view.width, view.height);
 
     if (loading) { drawSpinner(); return; }
 
     // Update scroll
     if (autoplay && !wipeDragging) {
-      target += AUTOPLAY_SPEED * autoSpeed;
+      target += AUTOPLAY_SPEED * autoSpeed * step;
       if (target >= numImages - 1) target = 0;
       scroll = target;
     } else if (wipeDragging) {
       scroll = target; // 1:1 during drag
     } else {
       let diff = target - scroll;
-      if (Math.abs(diff) > 0.001) scroll += diff * SMOOTH_K;
+      if (Math.abs(diff) > 0.001) scroll += diff * (1 - Math.pow(1 - SMOOTH_K, step));
       else scroll = target;
     }
 
-    sliderAnim += ((sliderOpen ? 1 : 0) - sliderAnim) * 0.12;
+    sliderAnim += ((sliderOpen ? 1 : 0) - sliderAnim) * (1 - Math.pow(0.88, step));
 
     prefetch();
 
@@ -446,20 +453,20 @@
 
   function inTab(x, y) {
     let tabW = 120, tabH = 20;
-    let tabX = canvas.width / 2 - tabW / 2;
-    let tabY = canvas.height - tabH;
+    let tabX = view.width / 2 - tabW / 2;
+    let tabY = view.height - tabH;
     return x >= tabX && x <= tabX + tabW && y >= tabY && y <= tabY + tabH;
   }
 
   function inWipeHandle(x, y) {
     if (!isFinite(wipeScreenX) || autoplay) return false;
-    let imgTop = (canvas.height - wipeFitH) / 2;
+    let imgTop = (view.height - wipeFitH) / 2;
     return Math.abs(x - wipeScreenX) <= HANDLE_RADIUS &&
            y >= imgTop && y <= imgTop + wipeFitH;
   }
 
   function inArrowLeft(x, y)  { return showArrows && x < 80; }
-  function inArrowRight(x, y) { return showArrows && x > canvas.width - 80; }
+  function inArrowRight(x, y) { return showArrows && x > view.width - 80; }
 
   // ── Input: pointer events (unified mouse + touch) ──────────
   canvas.addEventListener("pointerdown", onDown, { passive: false });
@@ -498,7 +505,7 @@
     }
 
     // Slider area
-    if (sliderOpen && y > canvas.height - sliderAnim * THUMB_H_SLIDER) {
+    if (sliderOpen && y > view.height - sliderAnim * THUMB_H_SLIDER) {
       handleSliderTap(x, y);
       return;
     }
@@ -559,8 +566,8 @@
       // simple: use movementX/Y
       panX += e.movementX;
       panY += e.movementY;
-      let mx = (canvas.width  * (zoomLevel - 1)) / 2;
-      let my = (canvas.height * (zoomLevel - 1)) / 2;
+      let mx = (view.width  * (zoomLevel - 1)) / 2;
+      let my = (view.height * (zoomLevel - 1)) / 2;
       panX = Math.max(-mx, Math.min(mx, panX));
       panY = Math.max(-my, Math.min(my, panY));
       return;
@@ -627,7 +634,7 @@
   }
 
   function handleSliderTap(x, y) {
-    let ch   = canvas.height;
+    let ch   = view.height;
     let barH = sliderAnim * THUMB_H_SLIDER;
     let ci   = Math.round(scroll);
     let indices = [];
@@ -635,7 +642,7 @@
       if (i >= 0 && i < numImages) indices.push(i);
     }
     let totalW = indices.length * (thumbW + 10) - 10;
-    let sx = (canvas.width - totalW) / 2;
+    let sx = (view.width - totalW) / 2;
     let ty = ch - barH + 10;
 
     for (let idx of indices) {

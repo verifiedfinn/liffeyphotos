@@ -49,9 +49,19 @@ function sharpFolder() { return height * pixelDensity() > 1150 ? "l" : "m"; }
 function fetchPhoto(store, view, i, folder, after) {
   if (store[view][i] !== undefined) return;
   store[view][i] = null;                                  // asked for
-  loadImage("photos/" + folder + "/" + allImageURLs[view][i],
-    (img) => { if (store[view][i] === null) store[view][i] = img; if (after) after(); },
+  unpack("photos/" + folder + "/" + allImageURLs[view][i], folder === "s").then(
+    (img) => { if (store[view][i] === null) { store[view][i] = img; arrived++; } else img.close(); if (after) after(); },
     () => { setTimeout(() => { if (store[view][i] === null) delete store[view][i]; }, 3000); if (after) after(); });   // try again later
+}
+
+// Unpacked beside the page and not on it, and already at the size it is shown, so turning to a new day does not hold the picture up
+let arrived = 0;
+async function unpack(url, small) {
+  const answer = await fetch(url); if (!answer.ok) throw new Error(url);
+  const whole = await createImageBitmap(await answer.blob()); if (small) return whole;
+  const fit = getFittedSize(whole), w = Math.round(fit.w * pixelDensity()), h = Math.round(fit.h * pixelDensity());
+  if (w >= whole.width) return whole;
+  const img = await createImageBitmap(whole, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" }); whole.close(); return img;
 }
 
 function fetchSmall(view) {                               // a few at a time, in order
@@ -71,15 +81,15 @@ function fetchAround(at) {
     if (at - d + 1 >= 0) fetchPhoto(sharpImages, view, at - d + 1, sharpFolder());
   }
   if (first && !smallAsked[view]) { smallAsked[view] = true; fetchSmall(view); }
-  for (let v in sharpImages) for (let k in sharpImages[v]) if (v !== view || Math.abs(k - at) > KEEP) delete sharpImages[v][k];
+  for (let v in sharpImages) for (let k in sharpImages[v]) if (v !== view || Math.abs(k - at) > KEEP) { if (sharpImages[v][k]) sharpImages[v][k].close(); delete sharpImages[v][k]; }
 }
 
 function photo(i) { return sharpImages[viewName()][i] || smallImages[viewName()][i]; }
 
 function setup() {
+  frameRate(240);
   createCanvas(windowWidth, windowHeight);
   background(0);
-  imageMode(CENTER);
   textFont("Helvetica");
   createSpeedSlider();
 }
@@ -105,6 +115,7 @@ function createSpeedSlider() {
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
+  sharpImages = { normal: [], centered: [] };             // they were made for the old size
   positionSpeedSlider();
 }
 
@@ -114,28 +125,29 @@ function getAutoplaySpeed() {
 }
 function getActiveImages() { return allImageURLs[viewName()]; }
 
+let lastPicture = "";
 function draw() {
-  background(0);
-
+  // edit, 26 Dec 2026: drawn as often as the screen can show (p5 stops at 60 a second by itself); the speeds are per 1/60 s, as they were
+  const step = min(deltaTime, 50) * 60 / 1000, ease = 1 - pow(0.9, step);
   let activeImages = getActiveImages();
   numImages = activeImages.length;
   fetchAround(constrain(floor(scrollAmount), 0, numImages - 1));
   if (loading) {
     if (photo(0)) loading = false;
-    else { drawLoadingSpinner(); return; }
+    else { background(0); drawLoadingSpinner(); return; }
   }
 
   if (autoplay) {
-    scrollAmount += getAutoplaySpeed();
+    scrollAmount += getAutoplaySpeed() * step;
     if (scrollAmount >= numImages - 1) scrollAmount = 0;
     targetScroll = scrollAmount;
   } else if (!dragging) {
-    scrollAmount = lerp(scrollAmount, targetScroll, 0.1);
+    scrollAmount = lerp(scrollAmount, targetScroll, ease);
   } else {
     scrollAmount = constrain(scrollAmount, 0, numImages - 1);
   }
 
-  sliderAnim = lerp(sliderAnim, sliderVisible ? 1 : 0, 0.1);
+  sliderAnim = lerp(sliderAnim, sliderVisible ? 1 : 0, ease);
 
   let indexA = floor(scrollAmount);
   let indexB = min(indexA + 1, numImages - 1);
@@ -144,16 +156,16 @@ function draw() {
   let imgA = photo(indexA);
   let imgB = photo(indexB);
 
+  // Edit, 26 Dec 2026: when nothing has changed since the last frame, the picture that stands there stays
+  let picture = [scrollAmount.toFixed(4), lerpAmt.toFixed(4), sliderAnim.toFixed(3), sliderOffset, showArrows, autoplay, centeredView, sliderVisible, arrived, width, height].join();
+  if (imgA && picture === lastPicture) return;
+  lastPicture = picture;
+  background(0);
+
   if (imgA && imgB) {
     drawImageFitted(imgA);
-    push();
-    translate(width / 2, height / 2);
     let size = getFittedSize(imgB);
-    copy(
-      imgB, 0, 0, int(imgB.width * lerpAmt), imgB.height,
-      -size.w / 2, -size.h / 2, int(size.w * lerpAmt), size.h
-    );
-    pop();
+    if (lerpAmt > 0) drawingContext.drawImage(imgB, 0, 0, imgB.width * lerpAmt, imgB.height, (width - size.w) / 2, (height - size.h) / 2, size.w * lerpAmt, size.h);
 
     let wipeX = (width / 2 - size.w / 2) + size.w * lerpAmt;
     stroke(255);
@@ -203,7 +215,7 @@ function drawLoadingSpinner() {
 
 function drawImageFitted(img) {
   let { w, h } = getFittedSize(img);
-  image(img, width / 2, height / 2, w, h);
+  drawingContext.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
 }
 
 function getFittedSize(img) {
@@ -373,7 +385,7 @@ function drawSlider(imgList) {
       if (x + thumbWidth < 0) { x += thumbWidth + margin; continue; }
       let img = smallImages[viewName()][i];
       let thumbH = thumbWidth * (img ? img.height / img.width : 4 / 3);
-      if (img) image(img, x + thumbWidth / 2, y + thumbH / 2, thumbWidth, thumbH);
+      if (img) drawingContext.drawImage(img, x, y, thumbWidth, thumbH);
 
       if (i === round(scrollAmount)) {
         stroke(255);
